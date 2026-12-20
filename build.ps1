@@ -6,10 +6,13 @@ $outExe = Join-Path $PSScriptRoot "BatteryWidget.exe"
 
 $sources = @(
     "Models.cs",
+    "ThemePalette.cs",
+    "HistoryStore.cs",
     "SettingsStore.cs",
     "BatteryScanner.cs",
     "IconFactory.cs",
     "RingControl.cs",
+    "HistoryPopupWindow.cs",
     "SetupWindow.cs",
     "MainWindow.cs",
     "Program.cs"

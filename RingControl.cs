@@ -26,6 +26,36 @@ namespace BatteryWidget
             DependencyProperty.Register("StrokeThickness", typeof(double), typeof(BatteryRingControl),
                 new FrameworkPropertyMetadata(4.5, FrameworkPropertyMetadataOptions.AffectsRender));
 
+        public static readonly DependencyProperty TrackColorProperty =
+            DependencyProperty.Register("TrackColor", typeof(Color), typeof(BatteryRingControl),
+                new FrameworkPropertyMetadata(Color.FromArgb(55, 255, 255, 255), FrameworkPropertyMetadataOptions.AffectsRender));
+
+        public static readonly DependencyProperty IconColorProperty =
+            DependencyProperty.Register("IconColor", typeof(Color), typeof(BatteryRingControl),
+                new FrameworkPropertyMetadata(Color.FromRgb(241, 245, 249), FrameworkPropertyMetadataOptions.AffectsRender));
+
+        public static readonly DependencyProperty InnerFillColorProperty =
+            DependencyProperty.Register("InnerFillColor", typeof(Color), typeof(BatteryRingControl),
+                new FrameworkPropertyMetadata(Color.FromArgb(80, 15, 23, 42), FrameworkPropertyMetadataOptions.AffectsRender));
+
+        public Color TrackColor
+        {
+            get { return (Color)GetValue(TrackColorProperty); }
+            set { SetValue(TrackColorProperty, value); }
+        }
+
+        public Color IconColor
+        {
+            get { return (Color)GetValue(IconColorProperty); }
+            set { SetValue(IconColorProperty, value); }
+        }
+
+        public Color InnerFillColor
+        {
+            get { return (Color)GetValue(InnerFillColorProperty); }
+            set { SetValue(InnerFillColorProperty, value); }
+        }
+
         public int? Percentage
         {
             get { return (int?)GetValue(PercentageProperty); }
@@ -74,12 +104,12 @@ namespace BatteryWidget
             double radius = (size - thickness) / 2.0;
             Point center = new Point(ActualWidth / 2.0, ActualHeight / 2.0);
 
-            // Subtle inner dark circle fill
-            Brush innerFill = new SolidColorBrush(Color.FromArgb(80, 15, 23, 42));
+            // Subtle inner circle fill
+            Brush innerFill = new SolidColorBrush(InnerFillColor);
             dc.DrawEllipse(innerFill, null, center, Math.Max(0, radius - thickness * 0.4), Math.Max(0, radius - thickness * 0.4));
 
             // Background track ring
-            Pen trackPen = new Pen(new SolidColorBrush(Color.FromArgb(55, 255, 255, 255)), thickness);
+            Pen trackPen = new Pen(new SolidColorBrush(TrackColor), thickness);
             dc.DrawEllipse(null, trackPen, center, radius, radius);
 
             // Progress arc
@@ -111,7 +141,7 @@ namespace BatteryWidget
             tg.Children.Add(new ScaleTransform(scale, scale));
             tg.Children.Add(new TranslateTransform(center.X - iconSize / 2.0, center.Y - iconSize / 2.0));
 
-            Brush iconBrush = new SolidColorBrush(IsConnected ? Color.FromRgb(241, 245, 249) : Color.FromArgb(140, 148, 163, 184));
+            Brush iconBrush = new SolidColorBrush(IsConnected ? IconColor : Color.FromArgb(140, 148, 163, 184));
             Pen iconPen = new Pen(iconBrush, 1.8 / scale);
             iconPen.LineJoin = PenLineJoin.Round;
             iconPen.StartLineCap = PenLineCap.Round;

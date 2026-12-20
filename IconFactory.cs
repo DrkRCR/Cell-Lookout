@@ -74,6 +74,11 @@ namespace BatteryWidget
             return Geometry.Parse("M6,6 L18,18 M18,6 L6,18");
         }
 
+        public static Geometry GetBluetoothGeometry()
+        {
+            return Geometry.Parse("M12,3 L17,8 L12,12 L17,16 L12,21 Z M7,8 L12,12 L7,16");
+        }
+
         public static Icon CreateTrayIcon(int? laptopPercent)
         {
             using (Bitmap bmp = new Bitmap(32, 32))

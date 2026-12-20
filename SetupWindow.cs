@@ -12,6 +12,7 @@ namespace BatteryWidget
         private readonly WidgetSettings _settings;
         private readonly Func<List<BatteryDevice>> _refreshCallback;
         private readonly Action _settingsChangedCallback;
+        private readonly Action<string> _snapCallback;
 
         private List<BatteryDevice> _devices;
         private StackPanel _deviceListPanel;
@@ -19,11 +20,18 @@ namespace BatteryWidget
         private CheckBox _autoShowNewCheck;
         private CheckBox _showOfflineCheck;
         private CheckBox _alwaysOnTopCheck;
-        private CheckBox _compactModeCheck;
+        private CheckBox _showInTaskbarCheck;
+        private CheckBox _lockPosCheck;
+        private CheckBox _autoHideFullCheck;
+        private CheckBox _hotkeyCheck;
         private CheckBox _startupCheck;
         private CheckBox _alertsCheck;
+        private CheckBox _fullChargeCheck;
+        private ComboBox _layoutCombo;
+        private ComboBox _themeCombo;
         private ComboBox _refreshCombo;
         private ComboBox _thresholdCombo;
+        private ComboBox _fullThresholdCombo;
         private Slider _opacitySlider;
         private TextBlock _opacityValueText;
         private TextBlock _countSummaryText;
@@ -33,18 +41,20 @@ namespace BatteryWidget
             WidgetSettings settings,
             List<BatteryDevice> initialDevices,
             Func<List<BatteryDevice>> refreshCallback,
-            Action settingsChangedCallback)
+            Action settingsChangedCallback,
+            Action<string> snapCallback)
         {
             _settings = settings;
             _devices = initialDevices != null ? new List<BatteryDevice>(initialDevices) : new List<BatteryDevice>();
             _refreshCallback = refreshCallback;
             _settingsChangedCallback = settingsChangedCallback;
+            _snapCallback = snapCallback;
 
             Title = "Battery Widget — Setup";
-            Width = 460;
-            Height = 640;
-            MinWidth = 400;
-            MinHeight = 500;
+            Width = 480;
+            Height = 720;
+            MinWidth = 420;
+            MinHeight = 560;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Background = new SolidColorBrush(Color.FromRgb(15, 20, 30));
             Foreground = new SolidColorBrush(Color.FromRgb(241, 245, 249));
@@ -205,9 +215,24 @@ namespace BatteryWidget
                 _settings.AlwaysOnTop = _alwaysOnTopCheck.IsChecked == true;
                 ApplyChanges();
             });
-            _compactModeCheck = CreateCheck("Compact list layout (horizontal bars)", _settings.CompactMode, delegate
+            _showInTaskbarCheck = CreateCheck("Show in taskbar & Alt+Tab", _settings.ShowInTaskbar, delegate
             {
-                _settings.CompactMode = _compactModeCheck.IsChecked == true;
+                _settings.ShowInTaskbar = _showInTaskbarCheck.IsChecked == true;
+                ApplyChanges();
+            });
+            _lockPosCheck = CreateCheck("Lock widget position (prevent dragging)", _settings.LockPosition, delegate
+            {
+                _settings.LockPosition = _lockPosCheck.IsChecked == true;
+                ApplyChanges();
+            });
+            _autoHideFullCheck = CreateCheck("Auto-hide during full-screen games/videos", _settings.AutoHideFullscreen, delegate
+            {
+                _settings.AutoHideFullscreen = _autoHideFullCheck.IsChecked == true;
+                ApplyChanges();
+            });
+            _hotkeyCheck = CreateCheck("Global hotkey Ctrl+Alt+B to toggle widget", _settings.HotkeyEnabled, delegate
+            {
+                _settings.HotkeyEnabled = _hotkeyCheck.IsChecked == true;
                 ApplyChanges();
             });
             _startupCheck = CreateCheck("Start automatically with Windows", _settings.StartWithWindows, delegate
@@ -221,8 +246,119 @@ namespace BatteryWidget
             prefsStack.Children.Add(_autoShowNewCheck);
             prefsStack.Children.Add(_showOfflineCheck);
             prefsStack.Children.Add(_alwaysOnTopCheck);
-            prefsStack.Children.Add(_compactModeCheck);
+            prefsStack.Children.Add(_showInTaskbarCheck);
+            prefsStack.Children.Add(_lockPosCheck);
+            prefsStack.Children.Add(_autoHideFullCheck);
+            prefsStack.Children.Add(_hotkeyCheck);
             prefsStack.Children.Add(_startupCheck);
+
+            // Layout + Theme rows
+            Grid layoutRow = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+            layoutRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            layoutRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            layoutRow.Children.Add(new TextBlock
+            {
+                Text = "Layout style",
+                Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            string curLayout = _settings.Layout == LayoutMode.Pill ? "Mini Pill" : (_settings.Layout == LayoutMode.Compact ? "Compact List" : "Grid Rings");
+            _layoutCombo = CreateDarkCombo(new[] { "Grid Rings", "Compact List", "Mini Pill" }, curLayout);
+            _layoutCombo.Width = 115;
+            _layoutCombo.SelectionChanged += delegate
+            {
+                if (_suppressEvents) return;
+                string txt = _layoutCombo.SelectedItem as string;
+                if (txt == "Mini Pill") _settings.Layout = LayoutMode.Pill;
+                else if (txt == "Compact List") { _settings.Layout = LayoutMode.Compact; _settings.CompactMode = true; }
+                else { _settings.Layout = LayoutMode.Grid; _settings.CompactMode = false; }
+                ApplyChanges();
+            };
+            Grid.SetColumn(_layoutCombo, 1);
+            layoutRow.Children.Add(_layoutCombo);
+            prefsStack.Children.Add(layoutRow);
+
+            Grid themeRow = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+            themeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            themeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            themeRow.Children.Add(new TextBlock
+            {
+                Text = "Theme",
+                Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            string curTheme = _settings.Theme == ThemeMode.AmoledBlack ? "AMOLED Black"
+                : (_settings.Theme == ThemeMode.LightFrost ? "Light Frost"
+                : (_settings.Theme == ThemeMode.AccentSync ? "Windows Accent" : "Dark Glass"));
+            _themeCombo = CreateDarkCombo(new[] { "Dark Glass", "AMOLED Black", "Light Frost", "Windows Accent" }, curTheme);
+            _themeCombo.Width = 115;
+            _themeCombo.SelectionChanged += delegate
+            {
+                if (_suppressEvents) return;
+                string txt = _themeCombo.SelectedItem as string;
+                if (txt == "AMOLED Black") _settings.Theme = ThemeMode.AmoledBlack;
+                else if (txt == "Light Frost") _settings.Theme = ThemeMode.LightFrost;
+                else if (txt == "Windows Accent") _settings.Theme = ThemeMode.AccentSync;
+                else _settings.Theme = ThemeMode.DarkGlass;
+                ApplyChanges();
+            };
+            Grid.SetColumn(_themeCombo, 1);
+            themeRow.Children.Add(_themeCombo);
+            prefsStack.Children.Add(themeRow);
+
+            // Corner Snap presets row
+            WrapPanel snapRow = new WrapPanel { Margin = new Thickness(0, 4, 0, 4), VerticalAlignment = VerticalAlignment.Center };
+            snapRow.Children.Add(new TextBlock
+            {
+                Text = "Snap: ",
+                Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 4)
+            });
+            snapRow.Children.Add(CreatePillButton("Top-Left", delegate { if (_snapCallback != null) _snapCallback("TL"); }));
+            snapRow.Children.Add(CreatePillButton("Top-Right", delegate { if (_snapCallback != null) _snapCallback("TR"); }));
+            snapRow.Children.Add(CreatePillButton("Bottom-Left", delegate { if (_snapCallback != null) _snapCallback("BL"); }));
+            snapRow.Children.Add(CreatePillButton("Bottom-Right", delegate { if (_snapCallback != null) _snapCallback("BR"); }));
+            snapRow.Children.Add(CreatePillButton("Center", delegate { if (_snapCallback != null) _snapCallback("C"); }));
+            prefsStack.Children.Add(snapRow);
+
+            // Full-charge health alert row
+            Grid fullRow = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+            fullRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            fullRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _fullChargeCheck = new CheckBox
+            {
+                Content = "Laptop unplug health alert at",
+                IsChecked = _settings.FullChargeAlert,
+                Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _fullChargeCheck.Checked += delegate { _settings.FullChargeAlert = true; ApplyChanges(); };
+            _fullChargeCheck.Unchecked += delegate { _settings.FullChargeAlert = false; ApplyChanges(); };
+            Grid.SetColumn(_fullChargeCheck, 0);
+            fullRow.Children.Add(_fullChargeCheck);
+            _fullThresholdCombo = CreateDarkCombo(new[] { "80%", "85%", "90%", "95%", "100%" }, _settings.FullChargeThreshold + "%");
+            _fullThresholdCombo.SelectionChanged += delegate
+            {
+                if (_suppressEvents) return;
+                string txt = _fullThresholdCombo.SelectedItem as string;
+                if (!string.IsNullOrEmpty(txt))
+                {
+                    int val;
+                    if (int.TryParse(txt.Replace("%", ""), out val))
+                    {
+                        _settings.FullChargeThreshold = val;
+                        ApplyChanges();
+                    }
+                }
+            };
+            Grid.SetColumn(_fullThresholdCombo, 1);
+            fullRow.Children.Add(_fullThresholdCombo);
+            prefsStack.Children.Add(fullRow);
 
             // Low battery alert row
             Grid alertRow = new Grid { Margin = new Thickness(0, 4, 0, 4) };
@@ -336,7 +472,13 @@ namespace BatteryWidget
             opRow.Children.Add(_opacityValueText);
             prefsStack.Children.Add(opRow);
 
-            prefsCard.Child = prefsStack;
+            ScrollViewer prefsScroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                MaxHeight = 310,
+                Content = prefsStack
+            };
+            prefsCard.Child = prefsScroll;
             Grid.SetRow(prefsCard, 3);
             root.Children.Add(prefsCard);
 

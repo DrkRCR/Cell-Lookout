@@ -16,6 +16,21 @@ namespace BatteryWidget
         Other
     }
 
+    public enum ThemeMode
+    {
+        DarkGlass,
+        AmoledBlack,
+        LightFrost,
+        AccentSync
+    }
+
+    public enum LayoutMode
+    {
+        Grid,
+        Compact,
+        Pill
+    }
+
     public class BatteryDevice
     {
         public string Id { get; set; }
@@ -45,7 +60,14 @@ namespace BatteryWidget
         public List<string> VisibleDeviceIds { get; set; }
         public bool ShowOfflineDevices { get; set; }
         public bool AlwaysOnTop { get; set; }
+        public bool ShowInTaskbar { get; set; }
         public bool CompactMode { get; set; }
+        public LayoutMode Layout { get; set; }
+        public ThemeMode Theme { get; set; }
+        public bool LockPosition { get; set; }
+        public bool ClickThrough { get; set; }
+        public bool AutoHideFullscreen { get; set; }
+        public bool HotkeyEnabled { get; set; }
         public int RefreshSeconds { get; set; }
         public double Opacity { get; set; }
         public double WindowLeft { get; set; }
@@ -54,6 +76,8 @@ namespace BatteryWidget
         public bool StartWithWindows { get; set; }
         public bool LowBatteryAlerts { get; set; }
         public int LowBatteryThreshold { get; set; }
+        public bool FullChargeAlert { get; set; }
+        public int FullChargeThreshold { get; set; }
 
         public WidgetSettings()
         {
@@ -61,8 +85,15 @@ namespace BatteryWidget
             HiddenDeviceIds = new List<string>();
             VisibleDeviceIds = new List<string>();
             ShowOfflineDevices = false;
-            AlwaysOnTop = false;
+            AlwaysOnTop = true;
+            ShowInTaskbar = true;
             CompactMode = false;
+            Layout = LayoutMode.Grid;
+            Theme = ThemeMode.DarkGlass;
+            LockPosition = false;
+            ClickThrough = false;
+            AutoHideFullscreen = false;
+            HotkeyEnabled = true;
             RefreshSeconds = 15;
             Opacity = 0.94;
             WindowLeft = double.NaN;
@@ -71,6 +102,8 @@ namespace BatteryWidget
             StartWithWindows = false;
             LowBatteryAlerts = true;
             LowBatteryThreshold = 20;
+            FullChargeAlert = true;
+            FullChargeThreshold = 80;
         }
 
         public bool IsDeviceSelected(string deviceId)
