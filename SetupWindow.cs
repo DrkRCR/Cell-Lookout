@@ -19,7 +19,7 @@ namespace BatteryWidget
         private TextBox _searchBox;
         private CheckBox _autoShowNewCheck;
         private CheckBox _showOfflineCheck;
-        private CheckBox _alwaysOnTopCheck;
+        private ComboBox _placementCombo;
         private CheckBox _showInTaskbarCheck;
         private CheckBox _lockPosCheck;
         private CheckBox _autoHideFullCheck;
@@ -51,9 +51,10 @@ namespace BatteryWidget
             _snapCallback = snapCallback;
 
             Title = "Battery Widget — Setup";
-            Width = 480;
+            Icon = IconFactory.GetAppWindowIcon();
+            Width = 540;
             Height = 720;
-            MinWidth = 420;
+            MinWidth = 460;
             MinHeight = 560;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Background = new SolidColorBrush(Color.FromRgb(15, 20, 30));
@@ -210,11 +211,6 @@ namespace BatteryWidget
                 _settings.ShowOfflineDevices = _showOfflineCheck.IsChecked == true;
                 ApplyChanges();
             });
-            _alwaysOnTopCheck = CreateCheck("Always on top of other windows", _settings.AlwaysOnTop, delegate
-            {
-                _settings.AlwaysOnTop = _alwaysOnTopCheck.IsChecked == true;
-                ApplyChanges();
-            });
             _showInTaskbarCheck = CreateCheck("Show in taskbar & Alt+Tab", _settings.ShowInTaskbar, delegate
             {
                 _settings.ShowInTaskbar = _showInTaskbarCheck.IsChecked == true;
@@ -245,12 +241,39 @@ namespace BatteryWidget
 
             prefsStack.Children.Add(_autoShowNewCheck);
             prefsStack.Children.Add(_showOfflineCheck);
-            prefsStack.Children.Add(_alwaysOnTopCheck);
             prefsStack.Children.Add(_showInTaskbarCheck);
             prefsStack.Children.Add(_lockPosCheck);
             prefsStack.Children.Add(_autoHideFullCheck);
             prefsStack.Children.Add(_hotkeyCheck);
             prefsStack.Children.Add(_startupCheck);
+
+            // Window Placement row (On Desktop / Normal / Always on Top)
+            Grid placeRow = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+            placeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            placeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            placeRow.Children.Add(new TextBlock
+            {
+                Text = "Window placement",
+                Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            string curPlace = _settings.Placement == PlacementMode.AlwaysOnTop ? "Always on Top"
+                : (_settings.Placement == PlacementMode.Normal ? "Normal Window" : "On Desktop");
+            _placementCombo = CreateDarkCombo(new[] { "On Desktop", "Normal Window", "Always on Top" }, curPlace);
+            _placementCombo.Width = 115;
+            _placementCombo.SelectionChanged += delegate
+            {
+                if (_suppressEvents) return;
+                string txt = _placementCombo.SelectedItem as string;
+                if (txt == "Always on Top") { _settings.Placement = PlacementMode.AlwaysOnTop; _settings.AlwaysOnTop = true; }
+                else if (txt == "Normal Window") { _settings.Placement = PlacementMode.Normal; _settings.AlwaysOnTop = false; }
+                else { _settings.Placement = PlacementMode.Desktop; _settings.AlwaysOnTop = false; }
+                ApplyChanges();
+            };
+            Grid.SetColumn(_placementCombo, 1);
+            placeRow.Children.Add(_placementCombo);
+            prefsStack.Children.Add(placeRow);
 
             // Layout + Theme rows
             Grid layoutRow = new Grid { Margin = new Thickness(0, 4, 0, 4) };
@@ -560,6 +583,16 @@ namespace BatteryWidget
             _deviceListPanel.Children.Clear();
             string filter = _searchBox != null ? _searchBox.Text.Trim().ToLowerInvariant() : string.Empty;
 
+            // Keep list sorted by user's custom DeviceOrder
+            _devices.Sort(delegate(BatteryDevice a, BatteryDevice b)
+            {
+                int ia = _settings.GetOrderIndex(a.Id);
+                int ib = _settings.GetOrderIndex(b.Id);
+                if (ia != ib) return ia.CompareTo(ib);
+                if (a.IsConnected != b.IsConnected) return a.IsConnected ? -1 : 1;
+                return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            });
+
             int totalSelected = 0;
             int shownCount = 0;
 
@@ -569,11 +602,14 @@ namespace BatteryWidget
                 bool isSelected = _settings.IsDeviceSelected(dev.Id);
                 if (isSelected) totalSelected++;
 
-                if (!string.IsNullOrEmpty(filter) && dev.Name.ToLowerInvariant().IndexOf(filter) < 0)
+                string dispName = _settings.GetDisplayName(dev);
+                if (!string.IsNullOrEmpty(filter) &&
+                    dev.Name.ToLowerInvariant().IndexOf(filter) < 0 &&
+                    dispName.ToLowerInvariant().IndexOf(filter) < 0)
                     continue;
 
                 shownCount++;
-                _deviceListPanel.Children.Add(CreateDeviceRow(dev, isSelected));
+                _deviceListPanel.Children.Add(CreateDeviceRow(dev, i, isSelected));
             }
 
             if (shownCount == 0)
@@ -591,20 +627,44 @@ namespace BatteryWidget
             _countSummaryText.Text = string.Format("{0}/{1} selected", totalSelected, _devices.Count);
         }
 
-        private Border CreateDeviceRow(BatteryDevice dev, bool isSelected)
+        private void MoveDevice(int index, int delta)
+        {
+            int target = index + delta;
+            if (target < 0 || target >= _devices.Count) return;
+
+            // Materialize current order into DeviceOrder
+            _settings.DeviceOrder.Clear();
+            for (int i = 0; i < _devices.Count; i++)
+            {
+                _settings.DeviceOrder.Add(_devices[i].Id);
+            }
+
+            string tmp = _settings.DeviceOrder[index];
+            _settings.DeviceOrder[index] = _settings.DeviceOrder[target];
+            _settings.DeviceOrder[target] = tmp;
+
+            ApplyChanges();
+            PopulateDeviceList();
+        }
+
+        private Border CreateDeviceRow(BatteryDevice dev, int index, bool isSelected)
         {
             Border row = new Border
             {
                 CornerRadius = new CornerRadius(7),
-                Padding = new Thickness(10, 8, 10, 8),
+                Padding = new Thickness(10, 7, 10, 7),
                 Margin = new Thickness(2, 2, 2, 2),
-                Background = new SolidColorBrush(Color.FromArgb(isSelected ? (byte)45 : (byte)0, 52, 211, 153))
+                Background = new SolidColorBrush(Color.FromArgb(isSelected ? (byte)38 : (byte)12, 52, 211, 153))
             };
 
+            StackPanel outer = new StackPanel();
+
+            // Top line: checkbox + name/status + battery pill + reorder arrows
             Grid g = new Grid();
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // Checkbox
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // Name & status
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // Battery pill
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // Up/Down
 
             CheckBox cb = new CheckBox
             {
@@ -616,14 +676,15 @@ namespace BatteryWidget
             g.Children.Add(cb);
 
             StackPanel info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            info.Children.Add(new TextBlock
+            TextBlock nameBlock = new TextBlock
             {
-                Text = dev.Name,
+                Text = _settings.GetDisplayName(dev),
                 FontSize = 12.5,
                 FontWeight = FontWeights.Medium,
                 Foreground = dev.IsConnected ? Brushes.White : new SolidColorBrush(Color.FromRgb(148, 163, 184)),
                 TextTrimming = TextTrimming.CharacterEllipsis
-            });
+            };
+            info.Children.Add(nameBlock);
 
             string sub = dev.StatusText;
             if (string.IsNullOrEmpty(sub)) sub = dev.IsConnected ? "Connected" : "Offline";
@@ -647,7 +708,7 @@ namespace BatteryWidget
                 Padding = new Thickness(8, 2, 8, 2),
                 Background = new SolidColorBrush(Color.FromArgb(40, pillColor.R, pillColor.G, pillColor.B)),
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 0, 0, 0)
+                Margin = new Thickness(8, 0, 6, 0)
             };
             pill.Child = new TextBlock
             {
@@ -659,28 +720,124 @@ namespace BatteryWidget
             Grid.SetColumn(pill, 2);
             g.Children.Add(pill);
 
-            row.Child = g;
-            row.Cursor = Cursors.Hand;
+            // Reorder arrows
+            StackPanel orderPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            Button upBtn = CreateMiniButton("▲", "Move up", delegate { MoveDevice(index, -1); });
+            Button downBtn = CreateMiniButton("▼", "Move down", delegate { MoveDevice(index, 1); });
+            upBtn.IsEnabled = index > 0;
+            downBtn.IsEnabled = index < _devices.Count - 1;
+            orderPanel.Children.Add(upBtn);
+            orderPanel.Children.Add(downBtn);
+            Grid.SetColumn(orderPanel, 3);
+            g.Children.Add(orderPanel);
+
+            outer.Children.Add(g);
+
+            // Second line: compact nickname input + icon override picker
+            Grid customRow = new Grid { Margin = new Thickness(24, 5, 0, 0) };
+            customRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            customRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            string existingNick = string.Empty;
+            if (_settings.CustomNames != null)
+                _settings.CustomNames.TryGetValue(dev.Id, out existingNick);
+
+            TextBox nickBox = new TextBox
+            {
+                Text = existingNick ?? string.Empty,
+                ToolTip = "Custom nickname (leave empty to use '" + dev.Name + "')",
+                Background = new SolidColorBrush(Color.FromRgb(18, 24, 36)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(47, 59, 82)),
+                BorderThickness = new Thickness(1),
+                Foreground = Brushes.White,
+                CaretBrush = Brushes.White,
+                FontSize = 11,
+                Padding = new Thickness(6, 2, 6, 2),
+                Margin = new Thickness(0, 0, 6, 0)
+            };
+            nickBox.LostFocus += delegate
+            {
+                if (_settings.CustomNames == null) _settings.CustomNames = new Dictionary<string, string>();
+                string val = nickBox.Text.Trim();
+                if (string.IsNullOrEmpty(val)) _settings.CustomNames.Remove(dev.Id);
+                else _settings.CustomNames[dev.Id] = val;
+                nameBlock.Text = _settings.GetDisplayName(dev);
+                ApplyChanges();
+            };
+            nickBox.KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.Key == Key.Enter)
+                {
+                    if (_settings.CustomNames == null) _settings.CustomNames = new Dictionary<string, string>();
+                    string val = nickBox.Text.Trim();
+                    if (string.IsNullOrEmpty(val)) _settings.CustomNames.Remove(dev.Id);
+                    else _settings.CustomNames[dev.Id] = val;
+                    nameBlock.Text = _settings.GetDisplayName(dev);
+                    ApplyChanges();
+                }
+            };
+            Grid.SetColumn(nickBox, 0);
+            customRow.Children.Add(nickBox);
+
+            string existingIcon = "Auto";
+            if (_settings.CustomIcons != null)
+            {
+                string found;
+                if (_settings.CustomIcons.TryGetValue(dev.Id, out found) && !string.IsNullOrEmpty(found))
+                    existingIcon = found;
+            }
+            string[] iconOptions = new[] { "Auto", "Laptop", "Headphones", "Earbuds", "Speaker", "Mouse", "Keyboard", "Gamepad", "Phone", "Other" };
+            ComboBox iconCombo = CreateDarkCombo(iconOptions, existingIcon);
+            iconCombo.Width = 96;
+            iconCombo.ToolTip = "Choose custom device icon";
+            iconCombo.SelectionChanged += delegate
+            {
+                if (_suppressEvents) return;
+                if (_settings.CustomIcons == null) _settings.CustomIcons = new Dictionary<string, string>();
+                string sel = iconCombo.SelectedItem as string;
+                if (string.IsNullOrEmpty(sel) || sel == "Auto") _settings.CustomIcons.Remove(dev.Id);
+                else _settings.CustomIcons[dev.Id] = sel;
+                ApplyChanges();
+            };
+            Grid.SetColumn(iconCombo, 1);
+            customRow.Children.Add(iconCombo);
+
+            outer.Children.Add(customRow);
+            row.Child = outer;
 
             Action<bool> toggle = delegate(bool newState)
             {
                 _settings.SetDeviceSelected(dev.Id, newState);
-                row.Background = new SolidColorBrush(Color.FromArgb(newState ? (byte)45 : (byte)0, 52, 211, 153));
+                row.Background = new SolidColorBrush(Color.FromArgb(newState ? (byte)38 : (byte)12, 52, 211, 153));
                 UpdateSelectedCount();
                 ApplyChanges();
             };
 
             cb.Checked += delegate { if (!_suppressEvents) toggle(true); };
             cb.Unchecked += delegate { if (!_suppressEvents) toggle(false); };
-            row.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
-            {
-                if (e.OriginalSource != cb)
-                {
-                    cb.IsChecked = !(cb.IsChecked == true);
-                }
-            };
 
             return row;
+        }
+
+        private Button CreateMiniButton(string text, string tooltip, RoutedEventHandler onClick)
+        {
+            Button btn = new Button
+            {
+                Content = text,
+                Width = 22,
+                Height = 20,
+                Margin = new Thickness(2, 0, 0, 0),
+                Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+                BorderThickness = new Thickness(1),
+                FontSize = 9,
+                Cursor = Cursors.Hand,
+                ToolTip = tooltip,
+                Padding = new Thickness(0)
+            };
+            btn.Click += onClick;
+            return btn;
         }
 
         private void UpdateSelectedCount()

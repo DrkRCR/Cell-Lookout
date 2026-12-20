@@ -143,14 +143,19 @@ namespace BatteryWidget
 
         private readonly BatteryDevice _device;
         private readonly ThemePalette _palette;
+        private readonly string _displayName;
+        private readonly DeviceKind _displayKind;
         private TextBlock _powerStatusText;
 
-        public HistoryPopupWindow(BatteryDevice device, ThemePalette palette)
+        public HistoryPopupWindow(BatteryDevice device, ThemePalette palette, string displayName, DeviceKind displayKind)
         {
             _device = device;
             _palette = palette;
+            _displayName = string.IsNullOrEmpty(displayName) ? device.Name : displayName;
+            _displayKind = displayKind;
 
-            Title = device.Name + " — Battery Details";
+            Title = _displayName + " — Battery Details";
+            Icon = IconFactory.GetAppWindowIcon();
             Width = 340;
             SizeToContent = SizeToContent.Height;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -180,7 +185,7 @@ namespace BatteryWidget
                 Percentage = _device.BatteryPercent,
                 IsCharging = _device.IsCharging,
                 IsConnected = _device.IsConnected,
-                Kind = _device.Kind,
+                Kind = _displayKind,
                 TrackColor = _palette.TrackColor,
                 IconColor = _palette.PrimaryText,
                 InnerFillColor = Color.FromArgb(_palette.IsLight ? (byte)20 : (byte)80, 15, 23, 42),
@@ -192,7 +197,7 @@ namespace BatteryWidget
             StackPanel info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             info.Children.Add(new TextBlock
             {
-                Text = _device.Name,
+                Text = _displayName,
                 FontSize = 15,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(_palette.PrimaryText),

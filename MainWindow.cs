@@ -61,12 +61,27 @@ namespace BatteryWidget
             public uint dwFlags;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WINDOWPOS
+        {
+            public IntPtr hwnd;
+            public IntPtr hwndInsertAfter;
+            public int x;
+            public int y;
+            public int cx;
+            public int cy;
+            public uint flags;
+        }
+
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
+        private static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
         private const uint SWP_NOSIZE = 0x0001;
         private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOZORDER = 0x0004;
         private const uint SWP_NOACTIVATE = 0x0010;
         private const uint SWP_SHOWWINDOW = 0x0040;
+        private const int WM_WINDOWPOSCHANGING = 0x0046;
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_LAYERED = 0x00080000;
         private const int WS_EX_TRANSPARENT = 0x00000020;
@@ -88,6 +103,8 @@ namespace BatteryWidget
         private DispatcherTimer _fullscreenTimer;
         private Forms.NotifyIcon _trayIcon;
         private Forms.ToolStripMenuItem _alwaysOnTopMenuItem;
+        private Forms.ToolStripMenuItem _desktopModeMenuItem;
+        private Forms.ToolStripMenuItem _normalModeMenuItem;
         private Forms.ToolStripMenuItem _visibilityMenuItem;
         private Forms.ToolStripMenuItem _lockPosMenuItem;
         private Forms.ToolStripMenuItem _clickThroughMenuItem;
@@ -122,6 +139,7 @@ namespace BatteryWidget
             _headerIconPaths = new List<Path>();
 
             Title = "Battery Widget";
+            Icon = IconFactory.GetAppWindowIcon();
             AllowsTransparency = false;
             WindowStyle = WindowStyle.None;
             Background = new SolidColorBrush(_palette.WindowBg);
@@ -157,7 +175,7 @@ namespace BatteryWidget
             Loaded += delegate
             {
                 RestorePosition();
-                ApplyTopmostFlag(_settings.AlwaysOnTop);
+                ApplyPlacement(_settings.Placement);
                 SettingsStore.Save(_settings);
                 WriteRuntimeStatus("Loaded");
                 RefreshDevicesAsync();
@@ -202,6 +220,14 @@ namespace BatteryWidget
             {
                 ToggleVisibility();
                 handled = true;
+            }
+            else if (msg == WM_WINDOWPOSCHANGING && _settings.Placement == PlacementMode.Desktop && lParam != IntPtr.Zero)
+            {
+                // Keep widget pinned behind normal windows on the desktop
+                WINDOWPOS wp = (WINDOWPOS)Marshal.PtrToStructure(lParam, typeof(WINDOWPOS));
+                wp.hwndInsertAfter = HWND_BOTTOM;
+                wp.flags &= ~SWP_NOZORDER;
+                Marshal.StructureToPtr(wp, lParam, true);
             }
             return IntPtr.Zero;
         }
@@ -269,12 +295,13 @@ namespace BatteryWidget
         private void ApplyTheme()
         {
             _palette = ThemePalette.Resolve(_settings.Theme);
+            Brush cardBg = BuildCardBackgroundBrush();
             Background = new SolidColorBrush(_palette.WindowBg);
-            _cardBorder.Background = new SolidColorBrush(_palette.WindowBg);
+            _cardBorder.Background = cardBg;
             _cardBorder.BorderBrush = new SolidColorBrush(_palette.CardBorder);
             _titleText.Foreground = new SolidColorBrush(_palette.PrimaryText);
-            _countPillBorder.Background = new SolidColorBrush(Color.FromArgb(40, _palette.Accent.R, _palette.Accent.G, _palette.Accent.B));
-            _countPillText.Foreground = new SolidColorBrush(_palette.Accent);
+            _countPillBorder.Background = new SolidColorBrush(_palette.Accent);
+            _countPillText.Foreground = new SolidColorBrush(_palette.IsLight ? Colors.White : Color.FromRgb(10, 22, 16));
             _updatedText.Foreground = new SolidColorBrush(_palette.MutedText);
 
             for (int i = 0; i < _headerIconPaths.Count; i++)
@@ -290,18 +317,60 @@ namespace BatteryWidget
             }
         }
 
+        private Brush BuildCardBackgroundBrush()
+        {
+            if (_settings.Theme == ThemeMode.AmoledBlack)
+                return new SolidColorBrush(Color.FromRgb(0, 0, 0));
+            if (_settings.Theme == ThemeMode.LightFrost)
+                return new LinearGradientBrush(
+                    Color.FromRgb(246, 249, 253),
+                    Color.FromRgb(230, 237, 246),
+                    new Point(0, 0), new Point(1, 1));
+            if (_settings.Theme == ThemeMode.AccentSync)
+                return new LinearGradientBrush(
+                    Color.FromRgb(20, 26, 36),
+                    Color.FromRgb(12, 17, 26),
+                    new Point(0, 0), new Point(1, 1));
+
+            // Sleek diagonal dark frosted slate-glass gradient matched to the showcase image
+            LinearGradientBrush grad = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            grad.GradientStops.Add(new GradientStop(Color.FromRgb(30, 36, 44), 0.0));
+            grad.GradientStops.Add(new GradientStop(Color.FromRgb(24, 30, 37), 0.45));
+            grad.GradientStops.Add(new GradientStop(Color.FromRgb(31, 41, 52), 1.0));
+            return grad;
+        }
+
+        private Brush BuildTileBackgroundBrush()
+        {
+            if (_settings.Theme == ThemeMode.LightFrost)
+                return new LinearGradientBrush(
+                    Color.FromArgb(190, 255, 255, 255),
+                    Color.FromArgb(150, 238, 243, 250),
+                    new Point(0, 0), new Point(0, 1));
+            if (_settings.Theme == ThemeMode.AmoledBlack)
+                return new LinearGradientBrush(
+                    Color.FromRgb(20, 20, 22),
+                    Color.FromRgb(12, 12, 14),
+                    new Point(0, 0), new Point(0, 1));
+
+            LinearGradientBrush grad = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            grad.GradientStops.Add(new GradientStop(Color.FromArgb(145, 58, 66, 76), 0.0));
+            grad.GradientStops.Add(new GradientStop(Color.FromArgb(135, 39, 46, 54), 1.0));
+            return grad;
+        }
+
         private void BuildUi()
         {
             Grid outer = new Grid();
 
             _cardBorder = new Border
             {
-                Background = new SolidColorBrush(_palette.WindowBg),
+                Background = BuildCardBackgroundBrush(),
                 BorderBrush = new SolidColorBrush(_palette.CardBorder),
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(14, 12, 14, 12),
-                MinWidth = 180,
-                MaxWidth = 600
+                Padding = new Thickness(22, 18, 22, 16),
+                MinWidth = 240,
+                MaxWidth = 760
             };
 
             _cardBorder.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
@@ -319,12 +388,12 @@ namespace BatteryWidget
             };
 
             _cardBorder.MouseEnter += delegate { _actionButtons.Opacity = 1.0; };
-            _cardBorder.MouseLeave += delegate { _actionButtons.Opacity = 0.5; };
+            _cardBorder.MouseLeave += delegate { _actionButtons.Opacity = 0.8; };
 
             StackPanel mainStack = new StackPanel();
 
-            // Header bar (hidden in Pill mode)
-            _headerGrid = new Grid { Margin = new Thickness(2, 0, 2, 10) };
+            // Header bar (matched to reference: bold "Batteries" + solid green pill badge + crisp icons)
+            _headerGrid = new Grid { Margin = new Thickness(2, 0, 2, 16) };
             _headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             _headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -332,7 +401,7 @@ namespace BatteryWidget
             _titleText = new TextBlock
             {
                 Text = "Batteries",
-                FontSize = 13,
+                FontSize = 19,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(_palette.PrimaryText),
                 VerticalAlignment = VerticalAlignment.Center
@@ -341,18 +410,18 @@ namespace BatteryWidget
 
             _countPillBorder = new Border
             {
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(40, _palette.Accent.R, _palette.Accent.G, _palette.Accent.B)),
-                Padding = new Thickness(6, 1, 6, 1),
-                Margin = new Thickness(7, 0, 0, 0),
+                CornerRadius = new CornerRadius(11),
+                Background = new SolidColorBrush(_palette.Accent),
+                Padding = new Thickness(10, 2, 10, 2),
+                Margin = new Thickness(10, 1, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
             _countPillText = new TextBlock
             {
                 Text = "0",
-                FontSize = 10.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(_palette.Accent)
+                FontSize = 12.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(_palette.IsLight ? Colors.White : Color.FromRgb(10, 22, 16))
             };
             _countPillBorder.Child = _countPillText;
             titleRow.Children.Add(_countPillBorder);
@@ -364,7 +433,7 @@ namespace BatteryWidget
             {
                 Orientation = Orientation.Horizontal,
                 VerticalAlignment = VerticalAlignment.Center,
-                Opacity = 0.5
+                Opacity = 0.8
             };
 
             _actionButtons.Children.Add(CreateHeaderIconButton(IconFactory.GetBluetoothGeometry(), "Open Bluetooth Settings", delegate
@@ -377,10 +446,14 @@ namespace BatteryWidget
                 RefreshDevicesAsync();
             }));
 
-            Button pinBtn = CreateHeaderIconButton(IconFactory.GetPinGeometry(), "Toggle always on top", delegate
+            Button pinBtn = CreateHeaderIconButton(IconFactory.GetPinGeometry(), "Switch placement (On Desktop / Always on Top)", delegate
             {
-                _settings.AlwaysOnTop = !_settings.AlwaysOnTop;
-                ApplyTopmostFlag(_settings.AlwaysOnTop);
+                PlacementMode next = _settings.Placement == PlacementMode.AlwaysOnTop
+                    ? PlacementMode.Desktop
+                    : PlacementMode.AlwaysOnTop;
+                _settings.Placement = next;
+                _settings.AlwaysOnTop = (next == PlacementMode.AlwaysOnTop);
+                ApplyPlacement(next);
                 UpdatePinAppearance();
                 UpdateTrayMenuLabels();
                 SettingsStore.Save(_settings);
@@ -413,10 +486,10 @@ namespace BatteryWidget
             _updatedText = new TextBlock
             {
                 Text = "Scanning devices...",
-                FontSize = 9.5,
+                FontSize = 11.5,
                 Foreground = new SolidColorBrush(_palette.MutedText),
                 HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(2, 8, 2, 0)
+                Margin = new Thickness(2, 12, 4, 0)
             };
             mainStack.Children.Add(_updatedText);
 
@@ -431,12 +504,12 @@ namespace BatteryWidget
             {
                 Data = geo,
                 Stroke = new SolidColorBrush(_palette.SecondaryText),
-                StrokeThickness = 1.9,
+                StrokeThickness = 1.65,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
                 StrokeLineJoin = PenLineJoin.Round,
-                Width = 12,
-                Height = 12,
+                Width = 16,
+                Height = 16,
                 Stretch = Stretch.Uniform
             };
             _headerIconPaths.Add(icon);
@@ -444,9 +517,9 @@ namespace BatteryWidget
             Button btn = new Button
             {
                 Content = icon,
-                Width = 22,
-                Height = 22,
-                Margin = new Thickness(2, 0, 0, 0),
+                Width = 30,
+                Height = 30,
+                Margin = new Thickness(5, 0, 0, 0),
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand,
@@ -471,14 +544,6 @@ namespace BatteryWidget
             btn.Template = tpl;
             btn.Click += onClick;
             return btn;
-        }
-
-        private void UpdatePinAppearance()
-        {
-            if (_pinPath == null) return;
-            _pinPath.Stroke = _settings.AlwaysOnTop
-                ? new SolidColorBrush(_palette.Accent)
-                : new SolidColorBrush(_palette.SecondaryText);
         }
 
         private void InitTrayIcon()
@@ -506,14 +571,23 @@ namespace BatteryWidget
             snapMenu.DropDownItems.Add("Bottom-Right", null, delegate { SnapToCorner("BR"); });
             snapMenu.DropDownItems.Add("Center", null, delegate { SnapToCorner("C"); });
 
+            Forms.ToolStripMenuItem placementMenu = new Forms.ToolStripMenuItem("Window Placement");
+            _desktopModeMenuItem = new Forms.ToolStripMenuItem("On Desktop (Behind Apps)", null, delegate
+            {
+                SetPlacementMode(PlacementMode.Desktop);
+            });
+            _normalModeMenuItem = new Forms.ToolStripMenuItem("Normal Window", null, delegate
+            {
+                SetPlacementMode(PlacementMode.Normal);
+            });
             _alwaysOnTopMenuItem = new Forms.ToolStripMenuItem("Always on Top", null, delegate
             {
-                _settings.AlwaysOnTop = !_settings.AlwaysOnTop;
-                ApplyTopmostFlag(_settings.AlwaysOnTop);
-                UpdatePinAppearance();
-                UpdateTrayMenuLabels();
-                SettingsStore.Save(_settings);
+                SetPlacementMode(PlacementMode.AlwaysOnTop);
             });
+            placementMenu.DropDownItems.Add(_desktopModeMenuItem);
+            placementMenu.DropDownItems.Add(_normalModeMenuItem);
+            placementMenu.DropDownItems.Add(_alwaysOnTopMenuItem);
+
             _lockPosMenuItem = new Forms.ToolStripMenuItem("Lock Position", null, delegate
             {
                 _settings.LockPosition = !_settings.LockPosition;
@@ -539,8 +613,8 @@ namespace BatteryWidget
             menu.Items.Add(refreshItem);
             menu.Items.Add(btItem);
             menu.Items.Add(snapMenu);
+            menu.Items.Add(placementMenu);
             menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add(_alwaysOnTopMenuItem);
             menu.Items.Add(_lockPosMenuItem);
             menu.Items.Add(_clickThroughMenuItem);
             menu.Items.Add(new Forms.ToolStripSeparator());
@@ -596,17 +670,30 @@ namespace BatteryWidget
             BringToFront();
         }
 
-        private void ApplyTopmostFlag(bool topmost)
+        private void SetPlacementMode(PlacementMode mode)
         {
-            Topmost = topmost;
+            _settings.Placement = mode;
+            _settings.AlwaysOnTop = (mode == PlacementMode.AlwaysOnTop);
+            ApplyPlacement(mode);
+            UpdatePinAppearance();
+            UpdateTrayMenuLabels();
+            SettingsStore.Save(_settings);
+        }
+
+        private void ApplyPlacement(PlacementMode mode)
+        {
+            Topmost = (mode == PlacementMode.AlwaysOnTop);
             try
             {
                 IntPtr hwnd = new WindowInteropHelper(this).Handle;
                 if (hwnd != IntPtr.Zero)
                 {
+                    IntPtr target = mode == PlacementMode.AlwaysOnTop
+                        ? HWND_TOPMOST
+                        : (mode == PlacementMode.Desktop ? HWND_BOTTOM : HWND_NOTOPMOST);
                     SetWindowPos(
                         hwnd,
-                        topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                        target,
                         0, 0, 0, 0,
                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
                 }
@@ -614,12 +701,24 @@ namespace BatteryWidget
             catch { }
         }
 
+        private void UpdatePinAppearance()
+        {
+            if (_pinPath == null) return;
+            _pinPath.Stroke = _settings.Placement == PlacementMode.AlwaysOnTop
+                ? new SolidColorBrush(_palette.Accent)
+                : new SolidColorBrush(_palette.SecondaryText);
+        }
+
         private void UpdateTrayMenuLabels()
         {
             if (_visibilityMenuItem != null)
                 _visibilityMenuItem.Text = IsVisible ? "Hide Widget (Ctrl+Alt+B)" : "Show Widget (Ctrl+Alt+B)";
+            if (_desktopModeMenuItem != null)
+                _desktopModeMenuItem.Checked = _settings.Placement == PlacementMode.Desktop;
+            if (_normalModeMenuItem != null)
+                _normalModeMenuItem.Checked = _settings.Placement == PlacementMode.Normal;
             if (_alwaysOnTopMenuItem != null)
-                _alwaysOnTopMenuItem.Checked = _settings.AlwaysOnTop;
+                _alwaysOnTopMenuItem.Checked = _settings.Placement == PlacementMode.AlwaysOnTop;
             if (_lockPosMenuItem != null)
                 _lockPosMenuItem.Checked = _settings.LockPosition;
             if (_clickThroughMenuItem != null)
@@ -633,12 +732,19 @@ namespace BatteryWidget
             if (!IsVisible) Show();
             WindowState = WindowState.Normal;
             RestorePosition();
-            ApplyTopmostFlag(true);
-            Activate();
-            Focus();
-            if (!_settings.AlwaysOnTop)
+            if (_settings.Placement == PlacementMode.Desktop)
             {
-                ApplyTopmostFlag(false);
+                ApplyPlacement(PlacementMode.Desktop);
+            }
+            else
+            {
+                ApplyPlacement(PlacementMode.AlwaysOnTop);
+                Activate();
+                Focus();
+                if (_settings.Placement != PlacementMode.AlwaysOnTop)
+                {
+                    ApplyPlacement(_settings.Placement);
+                }
             }
             UpdateTrayMenuLabels();
             WriteRuntimeStatus("BringToFront");
@@ -703,7 +809,7 @@ namespace BatteryWidget
                 {
                     _hiddenForFullscreen = false;
                     Show();
-                    ApplyTopmostFlag(_settings.AlwaysOnTop);
+                    ApplyPlacement(_settings.Placement);
                     UpdateTrayMenuLabels();
                 }
                 return;
@@ -721,7 +827,7 @@ namespace BatteryWidget
             {
                 _hiddenForFullscreen = false;
                 Show();
-                ApplyTopmostFlag(_settings.AlwaysOnTop);
+                ApplyPlacement(_settings.Placement);
             }
         }
 
@@ -788,6 +894,14 @@ namespace BatteryWidget
                 displayList.Add(d);
             }
 
+            displayList.Sort(delegate(BatteryDevice a, BatteryDevice b)
+            {
+                int ia = _settings.GetOrderIndex(a.Id);
+                int ib = _settings.GetOrderIndex(b.Id);
+                if (ia != ib) return ia.CompareTo(ib);
+                return 0;
+            });
+
             _countPillText.Text = displayList.Count.ToString();
 
             bool isPill = _settings.Layout == LayoutMode.Pill;
@@ -795,7 +909,7 @@ namespace BatteryWidget
 
             _headerGrid.Visibility = isPill ? Visibility.Collapsed : Visibility.Visible;
             _updatedText.Visibility = isPill ? Visibility.Collapsed : Visibility.Visible;
-            _cardBorder.Padding = isPill ? new Thickness(8, 6, 8, 6) : new Thickness(14, 12, 14, 12);
+            _cardBorder.Padding = isPill ? new Thickness(10, 7, 10, 7) : new Thickness(22, 18, 22, 16);
 
             StackPanel parent = (StackPanel)_cardBorder.Child;
             int idx = parent.Children.IndexOf(_devicesContainer);
@@ -913,13 +1027,13 @@ namespace BatteryWidget
         {
             Border tile = new Border
             {
-                Width = 96,
-                CornerRadius = new CornerRadius(13),
-                Background = new SolidColorBrush(_palette.TileBg),
+                Width = 148,
+                CornerRadius = new CornerRadius(14),
+                Background = BuildTileBackgroundBrush(),
                 BorderBrush = new SolidColorBrush(_palette.TileBorder),
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(8, 10, 8, 8),
-                Margin = new Thickness(4),
+                Padding = new Thickness(12, 18, 12, 16),
+                Margin = new Thickness(6),
                 ToolTip = BuildTooltip(dev)
             };
 
@@ -927,16 +1041,16 @@ namespace BatteryWidget
 
             BatteryRingControl ring = new BatteryRingControl
             {
-                Width = 54,
-                Height = 54,
-                StrokeThickness = 4.8,
+                Width = 82,
+                Height = 82,
+                StrokeThickness = 6.8,
                 Percentage = dev.BatteryPercent,
                 IsCharging = dev.IsCharging,
                 IsConnected = dev.IsConnected,
-                Kind = dev.Kind,
+                Kind = _settings.GetDisplayKind(dev),
                 TrackColor = _palette.TrackColor,
                 IconColor = _palette.PrimaryText,
-                InnerFillColor = Color.FromArgb(_palette.IsLight ? (byte)20 : (byte)80, 15, 23, 42),
+                InnerFillColor = Color.FromArgb(0, 0, 0, 0),
                 HorizontalAlignment = HorizontalAlignment.Center
             };
             stack.Children.Add(ring);
@@ -949,20 +1063,20 @@ namespace BatteryWidget
             stack.Children.Add(new TextBlock
             {
                 Text = pctText,
-                FontSize = 15,
+                FontSize = 21,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(dev.IsConnected ? _palette.PrimaryText : levelColor),
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 6, 0, 1)
+                Margin = new Thickness(0, 12, 0, 2)
             });
 
             stack.Children.Add(new TextBlock
             {
-                Text = ShortenName(dev.Name, 14),
-                FontSize = 10.5,
+                Text = ShortenName(_settings.GetDisplayName(dev), 16),
+                FontSize = 12.5,
                 Foreground = new SolidColorBrush(_palette.SecondaryText),
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 82,
+                MaxWidth = 128,
                 HorizontalAlignment = HorizontalAlignment.Center
             });
 
@@ -997,7 +1111,7 @@ namespace BatteryWidget
                 Percentage = dev.BatteryPercent,
                 IsCharging = dev.IsCharging,
                 IsConnected = dev.IsConnected,
-                Kind = dev.Kind,
+                Kind = _settings.GetDisplayKind(dev),
                 TrackColor = _palette.TrackColor,
                 IconColor = _palette.PrimaryText,
                 InnerFillColor = Color.FromArgb(_palette.IsLight ? (byte)20 : (byte)80, 15, 23, 42),
@@ -1010,7 +1124,7 @@ namespace BatteryWidget
             StackPanel mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             mid.Children.Add(new TextBlock
             {
-                Text = dev.Name,
+                Text = _settings.GetDisplayName(dev),
                 FontSize = 11.5,
                 FontWeight = FontWeights.Medium,
                 Foreground = new SolidColorBrush(dev.IsConnected ? _palette.PrimaryText : _palette.MutedText),
@@ -1062,12 +1176,13 @@ namespace BatteryWidget
 
         private string BuildTooltip(BatteryDevice dev)
         {
+            string name = _settings.GetDisplayName(dev);
             string pct = dev.BatteryPercent.HasValue ? dev.BatteryPercent.Value + "%" : "Battery level not reported";
             string status = string.IsNullOrEmpty(dev.StatusText) ? (dev.IsConnected ? "Connected" : "Offline") : dev.StatusText;
             DeviceTrend trend = HistoryStore.EstimateTrend(dev.Id, dev);
             if (trend.HasEnoughData)
-                return string.Format("{0}\n{1} · {2}\n{3}\nClick for 24h chart & actions", dev.Name, pct, status, trend.SummaryText);
-            return string.Format("{0}\n{1} · {2}\nClick for 24h chart & actions", dev.Name, pct, status);
+                return string.Format("{0}\n{1} · {2}\n{3}\nClick for 24h chart & actions", name, pct, status, trend.SummaryText);
+            return string.Format("{0}\n{1} · {2}\nClick for 24h chart & actions", name, pct, status);
         }
 
         private static string ShortenName(string name, int maxLen)
@@ -1161,7 +1276,7 @@ namespace BatteryWidget
                 try { _detailWindow.Close(); } catch { }
                 _detailWindow = null;
             }
-            _detailWindow = new HistoryPopupWindow(dev, _palette);
+            _detailWindow = new HistoryPopupWindow(dev, _palette, _settings.GetDisplayName(dev), _settings.GetDisplayKind(dev));
             _detailWindow.Closed += delegate { _detailWindow = null; };
             _detailWindow.Show();
         }
@@ -1188,7 +1303,7 @@ namespace BatteryWidget
                 delegate
                 {
                     ShowInTaskbar = _settings.ShowInTaskbar;
-                    ApplyTopmostFlag(_settings.AlwaysOnTop);
+                    ApplyPlacement(_settings.Placement);
                     ApplyClickThroughFlag(_settings.ClickThrough);
                     Opacity = _settings.Opacity;
                     ApplyTheme();

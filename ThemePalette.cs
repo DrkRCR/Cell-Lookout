@@ -67,17 +67,17 @@ namespace BatteryWidget
                         IsLight = false
                     };
 
-                default: // DarkGlass
+                default: // DarkGlass (matched to the Cell Lookout showcase design)
                     return new ThemePalette
                     {
-                        WindowBg = Color.FromRgb(16, 22, 34),
-                        CardBorder = Color.FromArgb(80, 255, 255, 255),
-                        TileBg = Color.FromArgb(24, 255, 255, 255),
-                        TileBorder = Color.FromArgb(26, 255, 255, 255),
-                        PrimaryText = Color.FromRgb(241, 245, 249),
-                        SecondaryText = Color.FromRgb(186, 198, 214),
-                        MutedText = Color.FromRgb(130, 145, 166),
-                        Accent = Color.FromRgb(52, 211, 153),
+                        WindowBg = Color.FromRgb(26, 33, 41),
+                        CardBorder = Color.FromArgb(68, 255, 255, 255),
+                        TileBg = Color.FromArgb(44, 148, 163, 184),
+                        TileBorder = Color.FromArgb(42, 255, 255, 255),
+                        PrimaryText = Color.FromRgb(245, 248, 252),
+                        SecondaryText = Color.FromRgb(176, 188, 202),
+                        MutedText = Color.FromRgb(138, 150, 165),
+                        Accent = Color.FromRgb(61, 224, 122),
                         TrackColor = Color.FromArgb(55, 255, 255, 255),
                         IsLight = false
                     };

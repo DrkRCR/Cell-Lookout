@@ -31,6 +31,13 @@ namespace BatteryWidget
         Pill
     }
 
+    public enum PlacementMode
+    {
+        Desktop,
+        Normal,
+        AlwaysOnTop
+    }
+
     public class BatteryDevice
     {
         public string Id { get; set; }
@@ -58,8 +65,12 @@ namespace BatteryWidget
         public bool AutoShowNewDevices { get; set; }
         public List<string> HiddenDeviceIds { get; set; }
         public List<string> VisibleDeviceIds { get; set; }
+        public Dictionary<string, string> CustomNames { get; set; }
+        public Dictionary<string, string> CustomIcons { get; set; }
+        public List<string> DeviceOrder { get; set; }
         public bool ShowOfflineDevices { get; set; }
         public bool AlwaysOnTop { get; set; }
+        public PlacementMode Placement { get; set; }
         public bool ShowInTaskbar { get; set; }
         public bool CompactMode { get; set; }
         public LayoutMode Layout { get; set; }
@@ -84,8 +95,12 @@ namespace BatteryWidget
             AutoShowNewDevices = true;
             HiddenDeviceIds = new List<string>();
             VisibleDeviceIds = new List<string>();
+            CustomNames = new Dictionary<string, string>();
+            CustomIcons = new Dictionary<string, string>();
+            DeviceOrder = new List<string>();
             ShowOfflineDevices = false;
-            AlwaysOnTop = true;
+            AlwaysOnTop = false;
+            Placement = PlacementMode.Desktop;
             ShowInTaskbar = true;
             CompactMode = false;
             Layout = LayoutMode.Grid;
@@ -104,6 +119,45 @@ namespace BatteryWidget
             LowBatteryThreshold = 20;
             FullChargeAlert = true;
             FullChargeThreshold = 80;
+        }
+
+        public string GetDisplayName(BatteryDevice dev)
+        {
+            if (dev == null) return "Device";
+            if (CustomNames != null)
+            {
+                string custom;
+                if (CustomNames.TryGetValue(dev.Id, out custom) && !string.IsNullOrWhiteSpace(custom))
+                {
+                    return custom.Trim();
+                }
+            }
+            return dev.Name;
+        }
+
+        public DeviceKind GetDisplayKind(BatteryDevice dev)
+        {
+            if (dev == null) return DeviceKind.Other;
+            if (CustomIcons != null)
+            {
+                string custom;
+                if (CustomIcons.TryGetValue(dev.Id, out custom) && !string.IsNullOrWhiteSpace(custom) && custom != "Auto")
+                {
+                    DeviceKind parsed;
+                    if (Enum.TryParse<DeviceKind>(custom, true, out parsed))
+                    {
+                        return parsed;
+                    }
+                }
+            }
+            return dev.Kind;
+        }
+
+        public int GetOrderIndex(string deviceId)
+        {
+            if (DeviceOrder == null || string.IsNullOrEmpty(deviceId)) return int.MaxValue;
+            int idx = DeviceOrder.IndexOf(deviceId);
+            return idx >= 0 ? idx : int.MaxValue;
         }
 
         public bool IsDeviceSelected(string deviceId)

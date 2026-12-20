@@ -44,6 +44,9 @@ namespace BatteryWidget
                     {
                         if (loaded.HiddenDeviceIds == null) loaded.HiddenDeviceIds = new List<string>();
                         if (loaded.VisibleDeviceIds == null) loaded.VisibleDeviceIds = new List<string>();
+                        if (loaded.CustomNames == null) loaded.CustomNames = new Dictionary<string, string>();
+                        if (loaded.CustomIcons == null) loaded.CustomIcons = new Dictionary<string, string>();
+                        if (loaded.DeviceOrder == null) loaded.DeviceOrder = new List<string>();
                         if (loaded.RefreshSeconds < 5) loaded.RefreshSeconds = 5;
                         if (loaded.RefreshSeconds > 300) loaded.RefreshSeconds = 300;
                         if (loaded.Opacity < 0.45) loaded.Opacity = 0.45;

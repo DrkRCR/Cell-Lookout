@@ -28,7 +28,13 @@ $refs = @(
     "/r:System.Web.Extensions.dll"
 )
 
-& $csc /nologo /target:winexe /optimize+ /platform:x64 /out:$outExe $refs $sources
+$icoPath = Join-Path $PSScriptRoot "assets\app.ico"
+$iconArg = @()
+if (Test-Path $icoPath) {
+    $iconArg = @("/win32icon:$icoPath")
+}
+
+& $csc /nologo /target:winexe /optimize+ /platform:x64 /out:$outExe $iconArg $refs $sources
 
 if ($LASTEXITCODE -ne 0) {
     throw "Compilation failed with exit code $LASTEXITCODE"
