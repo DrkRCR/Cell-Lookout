@@ -1,0 +1,17 @@
+# Compiled binaries
+*.exe
+*.dll
+*.pdb
+
+# Build / IDE artifacts
+bin/
+obj/
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Logs / temp files
+*.log
+Thumbs.db
+Desktop.ini
