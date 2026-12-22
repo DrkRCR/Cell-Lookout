@@ -36,6 +36,10 @@ namespace BatteryWidget
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
+        private static extern bool IsZoomed(IntPtr hWnd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
 
         [DllImport("user32.dll")]
         private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
@@ -840,19 +844,27 @@ namespace BatteryWidget
                 IntPtr self = new WindowInteropHelper(this).Handle;
                 if (fg == self) return false;
 
+                // Only a full-screen window on this widget's own display counts
+                IntPtr monitor = MonitorFromWindow(fg, 2); // MONITOR_DEFAULTTONEAREST
+                if (monitor != MonitorFromWindow(self, 2)) return false;
+
+                // The desktop and the taskbars are not full-screen apps (the desktop window spans every display)
+                System.Text.StringBuilder cls = new System.Text.StringBuilder(64);
+                GetClassName(fg, cls, cls.Capacity);
+                string c = cls.ToString();
+                if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") return false;
+
+                // An ordinary maximized window (it has a title bar) covers a whole display that has no taskbar
+                const int GWL_STYLE = -16, WS_CAPTION = 0x00C00000;
+                if (IsZoomed(fg) && (GetWindowLong(fg, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) return false;
+
                 RECT winRect;
                 if (!GetWindowRect(fg, out winRect)) return false;
-
-                IntPtr monitor = MonitorFromWindow(fg, 2); // MONITOR_DEFAULTTONEAREST
                 MONITORINFO mi = new MONITORINFO();
                 mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
                 if (!GetMonitorInfo(monitor, ref mi)) return false;
-
-                bool covers = winRect.Left <= mi.rcMonitor.Left &&
-                              winRect.Top <= mi.rcMonitor.Top &&
-                              winRect.Right >= mi.rcMonitor.Right &&
-                              winRect.Bottom >= mi.rcMonitor.Bottom;
-                return covers;
+                return winRect.Left <= mi.rcMonitor.Left && winRect.Top <= mi.rcMonitor.Top &&
+                       winRect.Right >= mi.rcMonitor.Right && winRect.Bottom >= mi.rcMonitor.Bottom;
             }
             catch
             {
